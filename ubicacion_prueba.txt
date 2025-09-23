@@ -1,0 +1,75 @@
+# 📍 Archivo de Prueba - Ubicaciones para Testing
+
+## Ubicaciones de Prueba para Testing (Nueva York)
+
+### Times Square (Centro)
+- Latitud: 40.7128
+- Longitud: -74.0060
+- Descripción: Centro de Manhattan, Times Square
+
+### Central Park (Norte)
+- Latitud: 40.7589
+- Longitud: -73.9851
+- Descripción: Zona norte, cerca de Central Park
+
+### Brooklyn (Sur)
+- Latitud: 40.6782
+- Longitud: -73.9442
+- Descripción: Zona sur, Brooklyn
+
+### Manhattan Este
+- Latitud: 40.7505
+- Longitud: -73.9934
+- Descripción: Zona este de Manhattan
+
+### Manhattan Oeste
+- Latitud: 40.7614
+- Longitud: -74.0018
+- Descripción: Zona oeste, cerca del río Hudson
+
+### Central Park Centro
+- Latitud: 40.7829
+- Longitud: -73.9654
+- Descripción: Centro de Central Park
+
+## Instrucciones para Probar el Bot
+
+1. **Ejecutar el bot**:
+   ```bash
+   python -m src.bot.main
+   ```
+
+2. **En Telegram**:
+   - Busca tu bot
+   - Envía `/start`
+   - Usa una de las ubicaciones de arriba para probar
+
+3. **Probar búsqueda por ubicación**:
+   - Escribe "caja más cercana"
+   - Envía ubicación usando las coordenadas de arriba
+   - Verifica que encuentre la caja correcta
+
+4. **Probar búsqueda por nombre**:
+   - Usa `/buscar central`
+   - Usa `/buscar Q001`
+   - Usa `/buscar cuenca`
+
+## Resultados Esperados
+
+### Desde Quito Centro (-0.1807, -78.4678):
+- Debería encontrar "Caja Central Quito" (Q001) como la más cercana
+- Distancia aproximada: 0m (misma ubicación)
+
+### Desde Quito Norte (-0.1207, -78.4678):
+- Debería encontrar "Caja Norte Quito" (Q002) como la más cercana
+- Distancia aproximada: 0m (misma ubicación)
+
+### Desde Cuenca Centro (-2.9001, -79.0059):
+- Debería encontrar "Caja Central Cuenca" (C001) como la más cercana
+- Distancia aproximada: 0m (misma ubicación)
+
+## Notas de Testing
+
+- Las cajas están configuradas con las mismas coordenadas que las ubicaciones de prueba
+- Esto permite verificar que el cálculo de distancia funcione correctamente
+- En producción, las cajas tendrían coordenadas reales diferentes a las de prueba

@@ -1,0 +1,63 @@
+# 📍 Coordenadas de Ciudades en Ecuador para Pruebas
+
+## Quito (Capital)
+- Latitud: -0.1807
+- Longitud: -78.4678
+- Descripción: Centro de Quito, Plaza Grande
+- Enlace: https://www.google.com/maps?q=-0.1807,-78.4678
+
+## Cuenca
+- Latitud: -2.9001
+- Longitud: -79.0059
+- Descripción: Centro de Cuenca, Parque Calderón
+- Enlace: https://www.google.com/maps?q=-2.9001,-79.0059
+
+## Guayaquil
+- Latitud: -2.1894
+- Longitud: -79.8890
+- Descripción: Centro de Guayaquil, Malecón
+- Enlace: https://www.google.com/maps?q=-2.1894,-79.8890
+
+## Ambato
+- Latitud: -1.2491
+- Longitud: -78.6198
+- Descripción: Centro de Ambato
+- Enlace: https://www.google.com/maps?q=-1.2491,-78.6198
+
+## Riobamba
+- Latitud: -1.6730
+- Longitud: -78.6480
+- Descripción: Centro de Riobamba
+- Enlace: https://www.google.com/maps?q=-1.6730,-78.6480
+
+## Manta
+- Latitud: -0.9500
+- Longitud: -80.7333
+- Descripción: Centro de Manta
+- Enlace: https://www.google.com/maps?q=-0.9500,-80.7333
+
+## Macas (Morona Santiago)
+- Latitud: -2.3167
+- Longitud: -78.1167
+- Descripción: Centro de Macas
+- Enlace: https://www.google.com/maps?q=-2.3167,-78.1167
+
+## Puyo (Pastaza)
+- Latitud: -1.4833
+- Longitud: -77.9833
+- Descripción: Centro de Puyo
+- Enlace: https://www.google.com/maps?q=-1.4833,-77.9833
+
+## Tena (Napo)
+- Latitud: -0.9833
+- Longitud: -77.8167
+- Descripción: Centro de Tena
+- Enlace: https://www.google.com/maps?q=-0.9833,-77.8167
+
+## Ibarra (Imbabura)
+- Latitud: 0.3500
+- Longitud: -78.1167
+- Descripción: Centro de Ibarra
+- Enlace: https://www.google.com/maps?q=0.3500,-78.1167
+
+
