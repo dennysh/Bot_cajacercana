@@ -1,6 +1,7 @@
 """Handlers del bot Caja Cercana ISP."""
 
 import logging
+import re
 import time
 from typing import Dict, Optional
 from datetime import datetime
@@ -12,6 +13,8 @@ from telegram.error import TelegramError
 from ..db.models import DatabaseManager, Consulta
 from ..services.geo import CajaFinder, format_distance
 from ..services.maps import MapsService
+from ..services.agent import NetworkAgent
+from ..db.red import RedRepository
 from ..bot.validators import InputValidator, LocationValidator, UserValidator, MessageValidator
 from ..bot.settings import get_settings
 
@@ -19,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 # Cache para throttling por usuario
 user_cooldowns: Dict[int, float] = {}
+
+CODIGO_CLIENTE_RE = re.compile(r"\bCLI-\d{5}\b", re.IGNORECASE)
+TELEGRAM_MAX_CHARS = 4000
 
 
 class BotHandlers:
@@ -28,6 +34,21 @@ class BotHandlers:
         """Inicializa los handlers con el gestor de base de datos."""
         self.db_manager = db_manager
         self.settings = get_settings()
+
+        self.red = RedRepository(self.settings.db_path)
+
+        # IA opcional: si no hay API key, el bot funciona con la lógica clásica
+        self.agent: Optional[NetworkAgent] = None
+        if self.settings.gemini_api_key:
+            self.agent = NetworkAgent(
+                api_key=self.settings.gemini_api_key,
+                models=[self.settings.gemini_model] + self.settings.gemini_fallback_models,
+                red=self.red,
+                city=self.settings.city_default,
+            )
+            logger.info(f"Agente IA activado con modelos {self.agent.models}")
+        else:
+            logger.warning("GEMINI_API_KEY no configurada: IA desactivada")
 
     def _check_user_cooldown(self, user_id: int) -> bool:
         """Verifica si el usuario está en cooldown."""
@@ -43,6 +64,67 @@ class BotHandlers:
     def _is_user_allowed(self, user_id: int) -> bool:
         """Verifica si el usuario está permitido."""
         return self.settings.is_user_allowed(str(user_id))
+
+    def _agregar_nombres(self, texto: str) -> str:
+        """Solo admins: añade el nombre del cliente junto a cada código. Se hace localmente, después de la IA."""
+        codigos = sorted({c.upper() for c in CODIGO_CLIENTE_RE.findall(texto)})
+        clientes = self.red.get_clientes_privados(codigos)
+        if not clientes:
+            return texto
+        ya = set()
+
+        def reemplazar(m: re.Match) -> str:
+            cod = m.group(0).upper()
+            if cod in clientes and cod not in ya:
+                ya.add(cod)
+                return f"{cod} ({clientes[cod]['nombre']})"
+            return m.group(0)
+
+        return CODIGO_CLIENTE_RE.sub(reemplazar, texto)
+
+    @staticmethod
+    async def _enviar_texto_largo(update: Update, texto: str) -> None:
+        """Telegram limita a 4096 caracteres por mensaje: se parte por líneas."""
+        bloque = ""
+        for linea in texto.splitlines(keepends=True):
+            if len(bloque) + len(linea) > TELEGRAM_MAX_CHARS:
+                await update.message.reply_text(bloque)
+                bloque = ""
+            bloque += linea
+        if bloque.strip():
+            await update.message.reply_text(bloque)
+
+    async def cliente_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """/cliente CLI-00123 — solo admins. Datos personales leídos localmente, sin pasar por la IA."""
+        try:
+            user_id, _ = UserValidator.get_user_info(update)
+            if self.settings.get_rol(str(user_id)) != "admin":
+                await update.message.reply_text("❌ Solo los administradores pueden ver datos de clientes.")
+                return
+            if not context.args:
+                await update.message.reply_text("Uso: /cliente CLI-00123")
+                return
+            codigo = context.args[0].strip().upper()
+            datos = self.red.get_clientes_privados([codigo]).get(codigo)
+            conexion = self.red.buscar_cliente(codigo)
+            if not datos:
+                await update.message.reply_text(f"❌ No existe el cliente {codigo}")
+                return
+            msg = (f"👤 {codigo}\n"
+                   f"Nombre: {datos['nombre']}\n"
+                   f"Cédula: {datos['cedula']}\n"
+                   f"Teléfono: {datos['telefono']}\n"
+                   f"Dirección: {datos['direccion']}\n"
+                   f"Plan: {datos['plan']}\n")
+            if conexion:
+                msg += (f"\n🔌 {conexion['olt']} · slot {conexion['slot']} · PON {conexion['puerto_pon']}\n"
+                        f"Caja {conexion['caja']} · puerto {conexion['puerto_caja']}\n"
+                        f"ONU {conexion['onu_serial']} · {conexion['estado']}")
+            logger.info(f"/cliente {codigo} consultado por admin {user_id}")
+            await update.message.reply_text(msg)
+        except Exception as e:
+            logger.error(f"Error en /cliente: {e}")
+            await update.message.reply_text("❌ Error al consultar el cliente.")
 
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Manejador del comando /start."""
@@ -90,7 +172,17 @@ class BotHandlers:
                 "**Comandos disponibles:**\n"
                 "• /start - Mensaje de bienvenida\n"
                 "• /ayuda - Esta ayuda\n"
-                "• /buscar <nombre> - Buscar caja específica\n\n"
+                "• /buscar <nombre> - Buscar caja específica\n"
+                "• /cliente <código> - Datos del cliente (solo admin)\n\n"
+                "**Pregúntame en lenguaje natural:**\n"
+                "• hoja de ruta del slot 1 puerto 3\n"
+                "• mapa de las rutas del slot 2\n"
+                "• dónde está conectado el CLI-00050\n"
+                "• qué cajas tienen 10 puertos libres\n"
+                "• qué hilo alimenta el PON 1/3\n"
+                "• hilos libres de la troncal TR-02\n"
+                "• qué se deriva en la manga MG-T2-03\n"
+                "• cómo está la red\n\n"
                 "**Cómo encontrar la caja más cercana:**\n"
                 "1. Escribe 'caja más cercana'\n"
                 "2. Toca 'Enviar mi ubicación' 📍\n"
@@ -100,8 +192,8 @@ class BotHandlers:
                 "   - Enlaces a mapas\n"
                 "   - Ubicación en el chat\n\n"
                 "**Ejemplo de búsqueda:**\n"
-                "`/buscar central`\n"
-                "`/buscar Q001`\n\n"
+                "`/buscar Soasti`\n"
+                "`/buscar MC-103`\n\n"
                 "¡Prueba enviando tu ubicación! 🚀"
             )
 
@@ -128,7 +220,7 @@ class BotHandlers:
 
             # Extraer término de búsqueda
             search_term = InputValidator.extract_search_term(update.message.text)
-            
+
             if not search_term:
                 await update.message.reply_text(
                     "❌ Debes especificar un término de búsqueda.\n"
@@ -137,7 +229,15 @@ class BotHandlers:
                 )
                 return
 
-            # Buscar cajas
+            await self._send_search_results(update, search_term)
+
+        except Exception as e:
+            logger.error(f"Error en comando buscar: {e}")
+            await update.message.reply_text("❌ Error al buscar cajas.")
+
+    async def _send_search_results(self, update: Update, search_term: str) -> None:
+        """Busca cajas por nombre/ID y envía los resultados (usado por /buscar y por la IA)."""
+        try:
             cajas = self.db_manager.search_cajas_by_name(search_term)
             
             if not cajas:
@@ -206,15 +306,59 @@ class BotHandlers:
                 return
 
             text = MessageValidator.clean_message_text(update.message.text)
-            
-            # Verificar si es solicitud de caja más cercana
+
+            # Atajo sin IA: frases conocidas de "caja más cercana"
             if InputValidator.is_location_message(text):
                 await self._handle_location_request(update, context)
-            else:
+                return
+
+            if not self.agent:
                 await update.message.reply_text(
                     "🤔 No entiendo ese mensaje.\n"
                     "Usa /ayuda para ver los comandos disponibles."
                 )
+                return
+
+            # Limitar llamadas a la IA por usuario
+            if not self._check_user_cooldown(user_id):
+                await update.message.reply_text(
+                    f"⏳ Espera {self.settings.cooldown_seconds} segundos entre consultas."
+                )
+                return
+
+            await update.message.chat.send_action("typing")
+            reply = await self.agent.responder(text)
+
+            if reply is None:
+                await update.message.reply_text(
+                    "🤔 El asistente no está disponible ahora mismo, intenta en un momento.\n"
+                    "Usa /ayuda para ver los comandos disponibles."
+                )
+                return
+
+            rol = self.settings.get_rol(str(user_id))
+            logger.info(f"IA: usuario={user_id} rol={rol} herramientas={reply.herramientas_usadas}")
+
+            texto = self._agregar_nombres(reply.texto) if rol == "admin" else reply.texto
+            await self._enviar_texto_largo(update, texto)
+
+            for archivo in reply.archivos:
+                try:
+                    with open(archivo, "rb") as f:
+                        if archivo.suffix.lower() == ".png":
+                            # Como foto: se ve directo en el chat del teléfono
+                            await update.message.reply_photo(photo=f, caption="🗺️ Mapa de rutas (toca para ampliar)")
+                        else:
+                            await update.message.reply_document(document=f, filename=archivo.name)
+                finally:
+                    archivo.unlink(missing_ok=True)
+
+            if reply.enlaces:
+                botones = InlineKeyboardMarkup([[InlineKeyboardButton(t, url=u)] for t, u in reply.enlaces])
+                await update.message.reply_text("Abrir en el teléfono:", reply_markup=botones)
+
+            if reply.pedir_ubicacion:
+                await self._handle_location_request(update, context)
 
         except Exception as e:
             logger.error(f"Error manejando mensaje de texto: {e}")

@@ -4,6 +4,8 @@ Bot de Telegram simple creado con python-telegram-bot
 """
 
 import logging
+import os
+from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 
@@ -14,8 +16,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Token del bot (en un proyecto real, esto debería estar en variables de entorno)
-BOT_TOKEN = "REDACTED_TOKEN"
+# Token del bot desde el archivo .env
+load_dotenv()
+BOT_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Manejador para el comando /start"""

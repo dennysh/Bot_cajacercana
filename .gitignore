@@ -77,6 +77,10 @@ Thumbs.db
 *.log
 logs/
 
+# Caché de mapas y respaldos de base de datos
+data/tile_cache/
+data/cajas.backup-*.db
+
 # Configuración local
 config.local.py
 .env.local

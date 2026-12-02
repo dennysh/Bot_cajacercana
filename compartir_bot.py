@@ -3,15 +3,28 @@
 Script para obtener información del bot y enlaces para compartir
 """
 
+import os
+
 import requests
 import json
+from dotenv import load_dotenv
+
+
+def _leer_token() -> str:
+    """El token se lee de la variable TELEGRAM_TOKEN (archivo .env); nunca va escrito en el código."""
+    load_dotenv()
+    token = os.getenv("TELEGRAM_TOKEN")
+    if not token:
+        raise SystemExit("Falta TELEGRAM_TOKEN en el archivo .env")
+    return token
+
 
 def obtener_info_bot():
     """Obtiene información del bot desde la API de Telegram."""
     try:
         # Token del bot
-        token = "REDACTED_TOKEN"
-        
+        token = _leer_token()
+
         # URL de la API
         url = f"https://api.telegram.org/bot{token}/getMe"
         
@@ -68,7 +81,8 @@ def generar_codigo_qr():
         import qrcode
         
         # Enlace del bot
-        bot_link = "https://t.me/REDACTED_TOKEN"
+        username = requests.get(f"https://api.telegram.org/bot{_leer_token()}/getMe").json()["result"]["username"]
+        bot_link = f"https://t.me/{username}"
         
         # Crear QR
         qr = qrcode.QRCode(version=1, box_size=10, border=5)

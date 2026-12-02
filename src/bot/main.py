@@ -40,6 +40,7 @@ class CajaCercanaBot:
             self.application.add_handler(CommandHandler("start", self.handlers.start_command))
             self.application.add_handler(CommandHandler("ayuda", self.handlers.ayuda_command))
             self.application.add_handler(CommandHandler("buscar", self.handlers.buscar_command))
+            self.application.add_handler(CommandHandler("cliente", self.handlers.cliente_command))
             
             # Mensajes de texto
             self.application.add_handler(MessageHandler(
