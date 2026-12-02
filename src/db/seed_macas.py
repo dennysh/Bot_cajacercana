@@ -348,7 +348,7 @@ def main() -> None:
     conn.executescript(
         "DROP TABLE IF EXISTS caja_puertos; DROP TABLE IF EXISTS caja_red; DROP TABLE IF EXISTS pon_fibra; "
         "DROP TABLE IF EXISTS mangas; DROP TABLE IF EXISTS cables; DROP TABLE IF EXISTS pon_puertos; "
-        "DROP TABLE IF EXISTS olts;")
+        "DROP TABLE IF EXISTS splitters; DROP TABLE IF EXISTS olts;")
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     for table in ("clientes", "consultas", "cajas"):
         conn.execute(f"DELETE FROM {table}")
@@ -400,7 +400,8 @@ def main() -> None:
         for m_idx, (manga, dist_nodo, ramal_id, _hr, origen_idx) in enumerate(plan, 1):
             manga_id = f"MG-T{t_idx}-{m_idx:02d}"
             origen = f"MG-T{t_idx}-{origen_idx:02d}" if origen_idx else None
-            conn.execute("INSERT INTO mangas VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            conn.execute("INSERT INTO mangas (id, troncal_id, orden, lat, lon, dist_nodo_m, ramal_id, origen_manga_id) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                          (manga_id, troncal_id, m_idx, round(manga[0], 6), round(manga[1], 6), dist_nodo,
                           ramal_id, origen))
 
@@ -443,8 +444,24 @@ def main() -> None:
                         "VALUES (?, ?, ?, ?, ?, ?, 'operativa', ?, ?)",
                         (caja_id, f"NAP {calle1}", f"NAP {num_puertos}", round(lat, 6), round(lon, 6),
                          f"{calle1} y {calle2}, Macas", rng.randint(1, 5), num_puertos))
-                    conn.execute("INSERT INTO caja_red VALUES (?, ?, ?, ?, ?, ?)",
-                                 (caja_id, pon_id, num_puertos, orden, round(tramo, 1), round(acumulado, 1)))
+                    # Documentación de la caja: la primera es PRINCIPAL (splitter 1xN, entra el hilo del PON) y
+                    # las demás son SECUNDARIAS (cada una cuelga de una salida del splitter con su propio hilo)
+                    if orden == 1:
+                        rol, padre, salida, f_tubo, f_color = "principal", None, None, tubo_color, hilo_color
+                        n_sec = len(cajas_orden) - 1
+                        relacion = next((r for r in (4, 8, 16) if r >= n_sec + 1), 16)  # +1: salida de la propia caja
+                        conn.execute("INSERT INTO splitters (caja_id, relacion, num_salidas, obs) VALUES (?, ?, ?, ?)",
+                                     (caja_id, f"1x{relacion}", relacion,
+                                      "salida 1 = puertos de esta caja; salidas 2.. = cajas secundarias"))
+                        principal_id = caja_id
+                    else:
+                        rol, padre, salida = "secundaria", principal_id, orden
+                        f_tubo, f_color = "Azul", COLORES[(orden - 2) % 12]
+                    conn.execute("INSERT INTO caja_red (caja_id, pon_id, num_puertos, orden_ruta, dist_tramo_m, dist_acum_m, "
+                                 "rol, padre_caja_id, splitter_salida, fibra_tubo, fibra_color) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                 (caja_id, pon_id, num_puertos, orden, round(tramo, 1), round(acumulado, 1),
+                                  rol, padre, salida, f_tubo, f_color))
 
                     # Puertos de la caja y clientes
                     ocupacion = rng.uniform(0.15, 1.0)

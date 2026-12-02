@@ -52,9 +52,35 @@ CREATE TABLE IF NOT EXISTS caja_red (
     num_puertos INTEGER NOT NULL,      -- 8 o 16
     orden_ruta INTEGER NOT NULL,       -- orden físico de la caja en el recorrido del puerto PON
     dist_tramo_m REAL,                 -- metros de cable desde la caja anterior (o desde el nodo)
-    dist_acum_m REAL,                  -- metros de cable acumulados desde el nodo
+    dist_acum_m REAL NOT NULL,         -- OBLIGATORIO: metros de cable acumulados desde el nodo (para ubicar cortes con OTDR)
+    dist_medida_m REAL,                -- opcional: distancia medida con OTDR (si existe, manda sobre dist_acum_m)
+    obs TEXT,                          -- observaciones (empalmes, reservas de cable, etc.)
+    rol TEXT NOT NULL DEFAULT 'principal',  -- principal (cuelga del PON, lleva splitter) | secundaria (cuelga de otra caja)
+    padre_caja_id TEXT,                -- caja principal de la que cuelga (solo secundarias)
+    splitter_salida INTEGER,           -- salida del splitter de la caja padre que la alimenta (solo secundarias)
+    fibra_tubo TEXT,                   -- buffer/tubo de la fibra que entra a la caja (TIA-598)
+    fibra_color TEXT,                  -- color del hilo que entra a la caja
     FOREIGN KEY (caja_id) REFERENCES cajas(id),
     FOREIGN KEY (pon_id) REFERENCES pon_puertos(id)
+);
+
+-- Splitter de una caja (normalmente la principal): 1x4, 1x8, 1x16... Sus salidas alimentan cajas secundarias
+-- (caja_red.padre_caja_id + splitter_salida + fibra) y/o los puertos de la propia caja.
+CREATE TABLE IF NOT EXISTS splitters (
+    caja_id TEXT PRIMARY KEY,
+    relacion TEXT NOT NULL,            -- 1x4 | 1x8 | 1x16
+    num_salidas INTEGER NOT NULL,
+    obs TEXT,
+    FOREIGN KEY (caja_id) REFERENCES cajas(id)
+);
+
+-- Quién cambió qué (altas hechas desde el bot)
+CREATE TABLE IF NOT EXISTS auditoria (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    accion TEXT NOT NULL,
+    detalle TEXT
 );
 
 -- Planta externa: cables troncales (nodo -> mangas) y de distribución (manga -> cajas)
@@ -74,6 +100,8 @@ CREATE TABLE IF NOT EXISTS mangas (
     lat REAL NOT NULL,
     lon REAL NOT NULL,
     dist_nodo_m REAL,                  -- metros de cable (troncal + ramal) desde el nodo
+    dist_medida_m REAL,                -- opcional: distancia medida con OTDR (manda sobre dist_nodo_m)
+    obs TEXT,                          -- observaciones
     ramal_id TEXT,                     -- RM-T2-01 si la manga cuelga de un ramal (NULL = en la troncal)
     origen_manga_id TEXT,              -- manga de la troncal donde nace ese ramal
     FOREIGN KEY (troncal_id) REFERENCES cables(id)

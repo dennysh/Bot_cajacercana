@@ -77,11 +77,29 @@ class DatabaseManager:
             with sqlite3.connect(self.db_path) as conn:
                 with open('src/db/schema.sql', 'r', encoding='utf-8') as f:
                     conn.executescript(f.read())
+                self._migrar(conn)
                 conn.commit()
             logger.info("Base de datos inicializada correctamente")
         except Exception as e:
             logger.error(f"Error al inicializar la base de datos: {e}")
             raise
+
+    @staticmethod
+    def _migrar(conn: sqlite3.Connection) -> None:
+        """Agrega columnas nuevas a bases de datos ya existentes (CREATE IF NOT EXISTS no las añade)."""
+        nuevas = {
+            "caja_red": [("dist_medida_m", "REAL"), ("obs", "TEXT"), ("rol", "TEXT NOT NULL DEFAULT 'principal'"),
+                         ("padre_caja_id", "TEXT"), ("splitter_salida", "INTEGER"),
+                         ("fibra_tubo", "TEXT"), ("fibra_color", "TEXT")],
+            "mangas": [("dist_medida_m", "REAL"), ("obs", "TEXT")],
+        }
+        for tabla, columnas in nuevas.items():
+            existentes = {r[1] for r in conn.execute(f"PRAGMA table_info({tabla})")}
+            if not existentes:  # la tabla no existe (base del bot original)
+                continue
+            for nombre, tipo in columnas:
+                if nombre not in existentes:
+                    conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}")
 
     def get_connection(self) -> sqlite3.Connection:
         """Obtiene una conexión a la base de datos."""

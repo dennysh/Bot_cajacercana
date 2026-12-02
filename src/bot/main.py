@@ -13,6 +13,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from src.db.models import DatabaseManager
 from src.bot.handlers import BotHandlers
+from src.bot.alta_caja import AltaCaja
 from src.bot.settings import get_settings
 
 # Configurar logging
@@ -21,6 +22,10 @@ logging.basicConfig(
     level=logging.INFO
 )
 logger = logging.getLogger(__name__)
+
+# httpx registra cada URL de la API de Telegram, y esa URL lleva el TOKEN del bot: nunca debe llegar a los logs
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 class CajaCercanaBot:
@@ -42,6 +47,9 @@ class CajaCercanaBot:
             self.application.add_handler(CommandHandler("buscar", self.handlers.buscar_command))
             self.application.add_handler(CommandHandler("cliente", self.handlers.cliente_command))
             
+            # Alta de cajas documentadas (formulario guiado; va antes que los mensajes de texto)
+            self.application.add_handler(AltaCaja().handler())
+
             # Mensajes de texto
             self.application.add_handler(MessageHandler(
                 filters.TEXT & ~filters.COMMAND, 
@@ -54,6 +62,12 @@ class CajaCercanaBot:
                 self.handlers.handle_location
             ))
             
+            # Fotos (trazas OTDR), también si se envían como archivo de imagen
+            self.application.add_handler(MessageHandler(
+                filters.PHOTO | filters.Document.IMAGE,
+                self.handlers.handle_photo
+            ))
+
             # Manejador de errores
             self.application.add_error_handler(self.handlers.error_handler)
             

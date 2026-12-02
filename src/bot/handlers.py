@@ -1,5 +1,6 @@
 """Handlers del bot Caja Cercana ISP."""
 
+import json
 import logging
 import re
 import time
@@ -23,7 +24,9 @@ logger = logging.getLogger(__name__)
 # Cache para throttling por usuario
 user_cooldowns: Dict[int, float] = {}
 
-CODIGO_CLIENTE_RE = re.compile(r"\bCLI-\d{5}\b", re.IGNORECASE)
+OTDR_MEMORIA_S = 30 * 60   # cuánto tiempo recuerda el bot la última traza de un técnico
+
+CODIGO_CLIENTE_RE =re.compile(r"\bCLI-\d{5}\b", re.IGNORECASE)
 TELEGRAM_MAX_CHARS = 4000
 
 
@@ -182,7 +185,11 @@ class BotHandlers:
                 "• qué hilo alimenta el PON 1/3\n"
                 "• hilos libres de la troncal TR-02\n"
                 "• qué se deriva en la manga MG-T2-03\n"
-                "• cómo está la red\n\n"
+                "• cómo está la red\n"
+                "• tengo roto el troncal 1 a 4 km, ¿qué PON se afectan?\n"
+                "• corte a 1850 m en el PON 1/3 (o envía la foto de la traza OTDR)\n"
+                "• de qué hilo y splitter cuelga la caja MC-103-03\n\n"
+                "**Registrar una caja nueva:** /nueva_caja (principal o secundaria, con su hilo y distancia)\n\n"
                 "**Cómo encontrar la caja más cercana:**\n"
                 "1. Escribe 'caja más cercana'\n"
                 "2. Toca 'Enviar mi ubicación' 📍\n"
@@ -326,43 +333,105 @@ class BotHandlers:
                 )
                 return
 
-            await update.message.chat.send_action("typing")
-            reply = await self.agent.responder(text)
+            # Si el técnico mandó hace poco una traza OTDR, la IA la recuerda (p. ej. al responder "PON 1/3")
+            otdr = context.user_data.get("otdr")
+            if otdr and time.time() - otdr["ts"] < OTDR_MEMORIA_S:
+                text = f"[Contexto: última traza OTDR de este técnico: {self._otdr_texto(otdr)}] {text}"
 
-            if reply is None:
-                await update.message.reply_text(
-                    "🤔 El asistente no está disponible ahora mismo, intenta en un momento.\n"
-                    "Usa /ayuda para ver los comandos disponibles."
-                )
-                return
-
-            rol = self.settings.get_rol(str(user_id))
-            logger.info(f"IA: usuario={user_id} rol={rol} herramientas={reply.herramientas_usadas}")
-
-            texto = self._agregar_nombres(reply.texto) if rol == "admin" else reply.texto
-            await self._enviar_texto_largo(update, texto)
-
-            for archivo in reply.archivos:
-                try:
-                    with open(archivo, "rb") as f:
-                        if archivo.suffix.lower() == ".png":
-                            # Como foto: se ve directo en el chat del teléfono
-                            await update.message.reply_photo(photo=f, caption="🗺️ Mapa de rutas (toca para ampliar)")
-                        else:
-                            await update.message.reply_document(document=f, filename=archivo.name)
-                finally:
-                    archivo.unlink(missing_ok=True)
-
-            if reply.enlaces:
-                botones = InlineKeyboardMarkup([[InlineKeyboardButton(t, url=u)] for t, u in reply.enlaces])
-                await update.message.reply_text("Abrir en el teléfono:", reply_markup=botones)
-
-            if reply.pedir_ubicacion:
-                await self._handle_location_request(update, context)
+            await self._responder_con_agente(update, context, text, user_id)
 
         except Exception as e:
             logger.error(f"Error manejando mensaje de texto: {e}")
             await update.message.reply_text("❌ Error al procesar el mensaje.")
+
+    @staticmethod
+    def _otdr_texto(otdr: Dict) -> str:
+        campos = {k: otdr.get(k) for k in ("distancia_evento_m", "tipo_evento", "perdida_db", "longitud_total_m",
+                                          "longitud_onda_nm", "notas") if otdr.get(k) is not None}
+        return json.dumps(campos, ensure_ascii=False)
+
+    async def _responder_con_agente(self, update: Update, context: ContextTypes.DEFAULT_TYPE,
+                                    text: str, user_id: int) -> None:
+        """Envía el texto al agente y entrega su respuesta, archivos y botones."""
+        await update.message.chat.send_action("typing")
+        rol = self.settings.get_rol(str(user_id))
+        reply = await self.agent.responder(text, es_admin=(rol == "admin"))
+
+        if reply is None:
+            await update.message.reply_text(
+                "🤔 El asistente no está disponible ahora mismo, intenta en un momento.\n"
+                "Usa /ayuda para ver los comandos disponibles."
+            )
+            return
+
+        logger.info(f"IA: usuario={user_id} rol={rol} herramientas={reply.herramientas_usadas}")
+
+        texto = self._agregar_nombres(reply.texto) if rol == "admin" else reply.texto
+        await self._enviar_texto_largo(update, texto)
+
+        for archivo in reply.archivos:
+            try:
+                with open(archivo, "rb") as f:
+                    if archivo.suffix.lower() == ".png":
+                        # Como foto: se ve directo en el chat del teléfono
+                        await update.message.reply_photo(photo=f, caption="🗺️ Mapa de rutas (toca para ampliar)")
+                    elif archivo.suffix.lower() == ".html":
+                        await update.message.reply_document(
+                            document=f, filename=archivo.name,
+                            caption="🛠️ Lista de reparación: ábrela en el navegador y marca los clientes que ya subieron.")
+                    else:
+                        await update.message.reply_document(document=f, filename=archivo.name)
+            finally:
+                archivo.unlink(missing_ok=True)
+
+        if reply.enlaces:
+            botones = InlineKeyboardMarkup([[InlineKeyboardButton(t, url=u)] for t, u in reply.enlaces])
+            await update.message.reply_text("Abrir en el teléfono:", reply_markup=botones)
+
+        if reply.pedir_ubicacion:
+            await self._handle_location_request(update, context)
+
+    async def handle_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Foto (o imagen enviada como archivo) de una traza OTDR: se lee con visión y se ubica el corte."""
+        try:
+            user_id, _ = UserValidator.get_user_info(update)
+            if not self._is_user_allowed(user_id):
+                await update.message.reply_text("❌ No tienes permisos para usar este bot.")
+                return
+            if not self.agent:
+                await update.message.reply_text("🤔 La lectura de trazas necesita la IA activada (GEMINI_API_KEY).")
+                return
+            if not self._check_user_cooldown(user_id):
+                await update.message.reply_text(f"⏳ Espera {self.settings.cooldown_seconds} segundos entre consultas.")
+                return
+
+            msg = update.message
+            if msg.photo:
+                archivo, mime = await msg.photo[-1].get_file(), "image/jpeg"
+            else:
+                archivo, mime = await msg.document.get_file(), msg.document.mime_type or "image/jpeg"
+            imagen = bytes(await archivo.download_as_bytearray())
+
+            await msg.chat.send_action("typing")
+            datos = await self.agent.leer_traza(imagen, mime)
+            if not datos or not datos.get("legible") or datos.get("distancia_evento_m") is None:
+                await msg.reply_text(
+                    "📷 No pude leer la distancia del evento en esa imagen.\n"
+                    "Escríbela tú, por ejemplo: «corte a 1850 m en el PON 1/3».")
+                return
+
+            datos["ts"] = time.time()
+            context.user_data["otdr"] = datos
+            pie = (msg.caption or "").strip()
+            texto = (f"El técnico envió la foto de una traza OTDR. Datos leídos de la imagen (pueden tener errores, "
+                     f"confírmalos brevemente): {self._otdr_texto(datos)}. "
+                     + (f"Texto del técnico: {pie}. " if pie else "")
+                     + "Ubica el corte con localizar_corte; si no sabes el puerto PON medido, pregúntalo.")
+            await self._responder_con_agente(update, context, texto, user_id)
+
+        except Exception as e:
+            logger.error(f"Error manejando foto: {e}")
+            await update.message.reply_text("❌ Error al procesar la imagen.")
 
     async def _handle_location_request(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Maneja solicitudes de caja más cercana."""

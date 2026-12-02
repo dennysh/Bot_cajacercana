@@ -58,6 +58,30 @@ routing.openstreetmap.de, caché en `data/cache_rutas.json`). 4 slots × 16 PON,
 - El historial de git se reescribió el 2026-12-02 para quitar un token viejo de Telegram (ya muerto). No hay
   nada que hacer al respecto. **Nunca escribir tokens ni claves en el código.**
 
-## Pendiente / ideas
-- Cobertura: validar visualmente que las troncales largas (TR-02, ~7 km) sean razonables.
-- Posibles mejoras: pruebas automáticas del agente, más herramientas, despliegue del bot en un servidor.
+## Cajas documentadas y splitters
+Cada caja es **PRINCIPAL** (cuelga del PON, lleva splitter 1x4/1x8/1x16, tabla `splitters`) o **SECUNDARIA**
+(`caja_red.padre_caja_id` + `splitter_salida` + `fibra_tubo/fibra_color`). La asignación de hilos la decide el
+técnico: **no hay regla fija**, se usa lo documentado. `/nueva_caja` (admin/técnico) las registra; si hay una caja a
+menos de 80 m (`CAJA_DIST_MIN_M`) pregunta si actualizarla o crear otra. Todo queda en la tabla `auditoria`.
+
+## Cortes de fibra (`src/services/cortes.py`)
+Herramientas `localizar_corte` (PON + distancia OTDR, también por foto con visión de Gemini), `corte_en_cable`
+(cable roto a X m) e `impacto_corte`. Responde hilos con etiquetado, ordenados por clientes activos; los clientes van
+en un **HTML de reparación** local (nunca en el chat ni hacia Gemini). Distancia obligatoria al nodo; si hay
+`dist_medida_m` (OTDR) manda; holgura de fibra 2 %. La distancia de una caja = troncal + ramal + distribución.
+
+## Pruebas
+`venv\Scripts\python.exe -m pytest` (sin internet ni Gemini; red mínima en `tests/conftest.py`). GitHub Actions
+(`.github/workflows/tests.yml`) las corre en cada push. Correrlas antes de subir cambios.
+
+## Reglas de seguridad
+No registrar URLs de Telegram en logs (`httpx` está en WARNING: la URL lleva el token). No subir a GitHub sin que el
+dueño lo pida.
+
+## Pendiente
+- **Rehacer el trazado** según el mapa que dio el dueño: troncales de **48 hilos** por los ejes principales
+  (Av. América, Av. 13 de Abril, hacia el aeropuerto/Jaime Roldós, Barrio Sangay y el este) y ramales de **12 hilos**
+  por calles laterales. Falta que confirme dónde está el nodo y cuántas troncales (¿4?).
+- Enlace web para la lista de reparación y despliegue 24/7 en la nube (el dueño dijo: después).
+- Comando para cargar distancias medidas con OTDR; asignar clientes/editar cajas desde el bot.
+- Importación de datos reales para otros ISP; README de portafolio.

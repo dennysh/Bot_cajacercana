@@ -18,6 +18,8 @@ SELECT c.id AS caja, c.direccion, c.lat, c.lon,
        f.troncal_id AS troncal, f.hilo, f.tubo_color, f.hilo_color,
        f.manga_id AS manga, f.distribucion_id AS distribucion,
        f.ramal_id AS ramal, f.ramal_hilo,
+       r.rol, r.padre_caja_id AS padre, r.splitter_salida, r.fibra_tubo AS caja_tubo, r.fibra_color AS caja_color,
+       s.relacion AS splitter,
        r.orden_ruta AS orden, r.num_puertos AS puertos,
        r.dist_tramo_m AS tramo_m, r.dist_acum_m AS cable_desde_nodo_m,
        SUM(cp.estado = 'activo') AS activos,
@@ -28,6 +30,7 @@ FROM cajas c
 JOIN caja_red r ON r.caja_id = c.id
 JOIN pon_puertos p ON p.id = r.pon_id
 JOIN pon_fibra f ON f.pon_id = p.id
+LEFT JOIN splitters s ON s.caja_id = c.id
 LEFT JOIN caja_puertos cp ON cp.caja_id = c.id
 {where}
 GROUP BY c.id
